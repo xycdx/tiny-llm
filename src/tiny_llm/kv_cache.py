@@ -105,11 +105,33 @@ class TinyKvFullCache(TinyKvCache):
     @property
     def allocated_capacity(self) -> int:
         """Number of allocated slots; distinct from the optional hard bound."""
-        pass
+        if self.key_values is None:
+            return 0
+        return self.key_values[0].shape[2]
 
     def _logical_key_values(self) -> tuple[mx.array, mx.array]:
         """Return only initialized tokens, never the unused physical tail."""
-        pass
+        k, v = self.key_values
+        return k[:, :, : self.offset, :], v[:, :, : self.offset, :]
+
+    def _grow(self, key: mx.array, value: mx.array, end: int) -> None:
+        """Reallocate storage with room for `end` tokens and keep the prefix."""
+        B, H, _, D = key.shape
+        target = -(-end // self.growth_step) * self.growth_step
+        if self.uses_capacity:
+            target = min(target, self.capacity)
+        new_key = mx.zeros((B, H, target, D), key.dtype)
+        new_value = mx.zeros((B, H, target, D), value.dtype)
+        if self.key_values is not None:
+            old_key, old_value = self._logical_key_values()
+            start = mx.array([0])
+            new_key = mx.slice_update(new_key, old_key, start, axes=(2,))
+            new_value = mx.slice_update(new_value, old_value, start, axes=(2,))
+            copied = old_key.nbytes + old_value.nbytes
+            self.logical_copy_bytes += copied
+            self.physical_growth_copy_bytes += copied
+            self.growth_copy_bytes += copied
+        self.key_values = (new_key, new_value)
 
     def update_and_fetch(
         self,
@@ -118,14 +140,34 @@ class TinyKvFullCache(TinyKvCache):
         mask_length: int | None = None,
         mask: mx.array | str | None = None,
     ) -> tuple[mx.array, mx.array, int, Optional[mx.array]]:
-        pass
+        L = key.shape[2]
+        end = self.offset + L
+        if self.uses_capacity and end > self.capacity:
+            raise ValueError(f"capacity {self.capacity} exceeded, {L}")
+
+        if end > self.allocated_capacity:
+            self._grow(key, value, end)
+
+        start = mx.array([self.offset])
+        self.key_values = (
+            mx.slice_update(self.key_values[0], key, start, axes=(2,)),
+            mx.slice_update(self.key_values[1], value, start, axes=(2,)),
+        )
+        self.slice_write_bytes += key.nbytes + value.nbytes
+        self.offset = end
+        return *self._logical_key_values(), self.offset, mask
 
     def materialize(self):
-        pass
+        if self.key_values is not None:
+            mx.eval(self.key_values)
 
     def reset(self):
         """Reset logical length while retaining the allocated chunks."""
-        pass
+        self.offset = 0
 
     def rewind(self, n: int):
-        pass
+        if type(n) is not int:
+            raise ValueError("n must be an integer")
+        if n < 0 or n > self.offset:
+            raise ValueError(f"cannot rewind {n} of {self.offset} cached tokens")
+        self.offset -= n
