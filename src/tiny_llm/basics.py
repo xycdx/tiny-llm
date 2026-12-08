@@ -12,8 +12,13 @@ def linear(
     w: mx.array,
     bias: mx.array | None = None,
 ) -> mx.array:
-    pass
+    if bias is not None:
+        return x @ w.swapaxes(-2, -1) + bias
+    else:
+        return x @ w.swapaxes(-2, -1)
 
 
 def silu(x: mx.array) -> mx.array:
-    pass
+    z = mx.exp(-mx.abs(x))
+    sigmoid = mx.where(x < 0, z / (1 + z), 1 / (1 + z))
+    return x * sigmoid

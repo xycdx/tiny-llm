@@ -2,6 +2,7 @@ from typing import Any
 
 import mlx.core as mx
 
+from extensions.tiny_llm_ext import _ext as tiny_llm_ext_private
 
 def dequantize_linear(mx_layer: Any) -> mx.array:
     w = mx.dequantize(
@@ -59,12 +60,12 @@ class QuantizedWeights:
         )
 
 
-def mlx_quantized_linear(
-    x: mx.array,
-    w: QuantizedWeights,
-    bias: mx.array | None = None,
-) -> mx.array:
-    pass
+def mlx_quantized_linear(x, w, bias=None):
+    out = mx.quantized_matmul(
+        x, w.weight, w.scales, w.biases,
+        transpose=True, group_size=w.group_size, bits=w.bits,
+    )
+    return out if bias is None else out + bias
 
 
 def quantized_matmul(
@@ -78,7 +79,26 @@ def quantized_matmul(
     use_simdgroup: bool = False,
     use_split_k: bool = False,
 ) -> mx.array:
-    pass
+    """C = A Bᵀ with W4 weights.
+
+    Flattens every leading dimension of ``a`` into M, makes each buffer
+    row-contiguous (Metal sees raw buffers, not strides), calls the extension,
+    then restores the leading dimensions.
+    """
+    *leading, n = a.shape
+    a_flat = mx.contiguous(a.reshape(-1, n))
+    out = tiny_llm_ext_private.quantized_matmul(
+        scales=mx.contiguous(scales),
+        biases=mx.contiguous(biases),
+        group_size=group_size,
+        bits=bits,
+        a=a_flat,
+        b=mx.contiguous(b),
+        transpose_b=transpose_b,
+        use_simdgroup=use_simdgroup,
+        use_split_k=use_split_k,
+    )
+    return out.reshape(*leading, out.shape[-1])
 
 
 def dequantize_weights(
@@ -88,7 +108,13 @@ def dequantize_weights(
     group_size: int,
     bits: int,
 ) -> mx.array:
-    pass
+    _, N = weight.shape
+    weight = weight.reshape(-1, group_size // 8)
+    weight = mx.stack([(weight >> 0) & 0xF, (weight >> 4) & 0xF, (weight >> 8) & 0xF, (weight >> 12) & 0xF, (weight >> 16) & 0xF, (weight >> 20) & 0xF, (weight >> 24) & 0xF, (weight >> 28) & 0xF], axis=-1).reshape(-1, group_size)
+    scales = scales.reshape(-1, 1)
+    biases = biases.reshape(-1, 1)
+    return (weight * scales + biases).reshape(-1, N * 8)
+
 
 
 def quantized_matvec_custom(
@@ -100,7 +126,22 @@ def quantized_matvec_custom(
     b: mx.array,
     transpose_b: bool = False,
 ) -> mx.array:
-    pass
+    """Decode path: at most 8 rows go to the SIMD-group matvec kernel."""
+    num_rows = a.size // a.shape[-1]
+    if num_rows > 8:
+        raise ValueError(
+            f"quantized_matvec_custom: expected at most 8 rows, got {num_rows}"
+        )
+    return quantized_matmul(
+        scales=scales,
+        biases=biases,
+        group_size=group_size,
+        bits=bits,
+        a=a,
+        b=b,
+        transpose_b=transpose_b,
+        use_simdgroup=True,
+    )
 
 
 def quantized_matmul_vanilla(
@@ -112,7 +153,17 @@ def quantized_matmul_vanilla(
     b: mx.array,
     transpose_b: bool = False,
 ) -> mx.array:
-    pass
+    """Always reach the simple one-thread-per-output kernel, for comparisons."""
+    return quantized_matmul(
+        scales=scales,
+        biases=biases,
+        group_size=group_size,
+        bits=bits,
+        a=a,
+        b=b,
+        transpose_b=transpose_b,
+        use_simdgroup=False,
+    )
 
 
 def quantized_linear(
@@ -120,4 +171,29 @@ def quantized_linear(
     w: QuantizedWeights,
     bias: mx.array | None = None,
 ) -> mx.array:
-    pass
+    if w.use_mlx_quantized_linear:
+        return mlx_quantized_linear(x, w, bias)
+    num_rows = x.size // x.shape[-1]
+    if num_rows <= 8 and w.use_simdgroup_matvec:
+        out = quantized_matvec_custom(
+            scales=w.scales,
+            biases=w.biases,
+            group_size=w.group_size,
+            bits=w.bits,
+            a=x,
+            b=w.weight,
+            transpose_b=True,
+        )
+        return out if bias is None else out + bias
+    out = quantized_matmul(
+        scales=w.scales,
+        biases=w.biases,
+        group_size=w.group_size,
+        bits=w.bits,
+        a=x,
+        b=w.weight,
+        transpose_b=True,
+        use_simdgroup=w.use_simdgroup_matmul,
+        use_split_k=w.use_split_k_matmul,
+    )
+    return out if bias is None else out + bias

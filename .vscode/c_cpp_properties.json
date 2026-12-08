@@ -1,0 +1,18 @@
+{
+  "configurations": [
+    {
+      "name": "Mac",
+      "compileCommands": "${workspaceFolder}/src/extensions/build/tiny_llm_ext._ext/compile_commands.json",
+      "includePath": [
+        "${workspaceFolder}/src/extensions/src",
+        "${workspaceFolder}/.venv/lib/python3.12/site-packages/mlx/include"
+      ],
+      "defines": ["_METAL_"],
+      "compilerPath": "/usr/bin/clang++",
+      "cStandard": "c17",
+      "cppStandard": "c++17",
+      "intelliSenseMode": "macos-clang-arm64"
+    }
+  ],
+  "version": 4
+}

@@ -1,0 +1,17 @@
+# --- metal-lsp:begin ---
+If:
+  PathMatch: .*\.metal
+
+CompileFlags:
+  Add:
+    - -xc++
+    - -std=c++17
+    - -Wno-unknown-attributes
+    - -Wno-reserved-user-defined-literal
+    - -include
+    - /Users/caorenjie/.comate/extensions/rayanhtt.metal-lsp-1.4.0/headers/metal_compat.h
+    - -isystem
+    - /Users/caorenjie/.comate/extensions/rayanhtt.metal-lsp-1.4.0/stubs
+    - -I
+    - /Users/caorenjie/Desktop/tiny-llm
+# --- metal-lsp:end ---

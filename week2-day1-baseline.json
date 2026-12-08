@@ -1,0 +1,113 @@
+{
+  "schema_version": 3,
+  "peak_mlx_scope": "MLX allocator peak bytes since reset immediately before each measured request; after model load and warmup, including resident model allocation; not a baseline-subtracted increment or physical RAM. Synchronization, reset and peak query are outside request clocks.",
+  "source": {
+    "commit": "eec531f723c9aadba726c90e4c4e256aada767ed",
+    "tree": "86bbcc755eadfb56cb6135045e00435488c6187f",
+    "tracked_dirty": true
+  },
+  "host": {
+    "platform": "macOS-14.6-arm64-arm-64bit",
+    "machine": "arm64",
+    "processor": "arm",
+    "python_version": "3.12.11",
+    "mlx_version": "0.32.4",
+    "hardware": {
+      "machine_name": "MacBook Air",
+      "machine_model": "Mac14,2",
+      "chip_type": "Apple M2",
+      "cpu_cores": "proc 8:4:4",
+      "gpu_model": "Apple M2",
+      "gpu_cores": "10",
+      "physical_memory": "16 GB"
+    }
+  },
+  "workload": {
+    "model": "qwen3-1.7b",
+    "input_tokens": 128,
+    "output_tokens": 129,
+    "seed": 0,
+    "prompt_rule": "synthetic-token-ids",
+    "prefill_logits": "last",
+    "warmup": 2,
+    "repeats": 2,
+    "request_elapsed_scope": "sum of full request wall times, including cache/input setup and release; excluding allocator instrumentation and progress reporting"
+  },
+  "workload_id": "db463a880d226b993705792ef671234b627f6e31b2d2df555e64f5e1ce3950bf",
+  "configuration": {
+    "model": "qwen3-1.7b",
+    "solution": "tiny_llm",
+    "suite": "week2",
+    "device": "gpu",
+    "input_len": 128,
+    "output_len": 129,
+    "warmup": 2,
+    "repeats": 2,
+    "seed": 0,
+    "prefill_logits": "last",
+    "offline": true,
+    "cooldown_seconds": 0.0,
+    "variants": [
+      "week2-kv-cache",
+      "mlx"
+    ]
+  },
+  "execution_order": [
+    [
+      "week2-kv-cache",
+      "mlx"
+    ],
+    [
+      "mlx",
+      "week2-kv-cache"
+    ]
+  ],
+  "results": {
+    "week2-kv-cache": {
+      "label": "2.1 Reuse the prefix",
+      "samples": [
+        {
+          "prefill": 657.98,
+          "decode": 19.45,
+          "output": 19.04,
+          "peak_mlx_bytes": 5484881812
+        },
+        {
+          "prefill": 658.9,
+          "decode": 19.28,
+          "output": 18.87,
+          "peak_mlx_bytes": 5484816276
+        }
+      ],
+      "median": {
+        "prefill": 658.44,
+        "decode": 19.365000000000002,
+        "output": 18.955,
+        "peak_mlx_bytes": 5484849044.0
+      }
+    },
+    "mlx": {
+      "label": "MLX",
+      "samples": [
+        {
+          "prefill": 618.79,
+          "decode": 71.03,
+          "output": 64.21,
+          "peak_mlx_bytes": 1260538616
+        },
+        {
+          "prefill": 618.65,
+          "decode": 71.9,
+          "output": 64.91,
+          "peak_mlx_bytes": 1260538616
+        }
+      ],
+      "median": {
+        "prefill": 618.72,
+        "decode": 71.465,
+        "output": 64.56,
+        "peak_mlx_bytes": 1260538616.0
+      }
+    }
+  }
+}
