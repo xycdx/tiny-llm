@@ -1,6 +1,7 @@
 #include <metal_stdlib>
 
 #include "mlx/backend/metal/kernels/utils.h"
+#include "cooperative_matrix.h"
 
 using namespace metal;
 
@@ -164,3 +165,78 @@ instantiate_quantized_matmul_vanilla(bfloat16, bfloat16_t);
 // clang-format on
 instantiate_kernel("quantized_matvec_x4_fast_w4a16_g128_bfloat16",
                    quantized_matvec_x4_fast_w4a16_g128, bfloat16_t);
+
+template <typename T, typename OutT>
+[[kernel]] void quantized_matmul_simdgroup_w4a16_g128(
+    device const T *scales [[buffer(0)]],
+    device const T *biases [[buffer(1)]],
+    device const T *a [[buffer(2)]],
+    device const uint32_t *b [[buffer(3)]],
+    device OutT *out [[buffer(4)]],
+    constant const int &M [[buffer(5)]],
+    constant const int &N [[buffer(6)]],
+    constant const int &K [[buffer(7)]],
+    uint3 group_id [[threadgroup_position_in_grid]],
+    uint thread_id [[thread_index_in_threadgroup]],
+    uint simdgroup [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    constexpr int output_block_size = 32;
+    constexpr int reduction_block_size = 32;
+    constexpr int tile_stride = 40;
+    constexpr int group_size = 128;
+    constexpr int codes_per_word = 8;
+
+    threadgroup T left_tile[output_block_size * tile_stride];
+    threadgroup T right_tile[output_block_size * tile_stride];
+    tiny_llm::CooperativeBlockMMA<T, OutT, tile_stride> mma(simdgroup, lane);
+
+    const int row_base = int(group_id.y) * output_block_size;
+    const int column_base = int(group_id.x) * output_block_size;
+    const int groups_per_row = N / group_size;
+    const int valid_rows = min(output_block_size, M - row_base);
+    const int valid_columns = min(output_block_size, K - column_base);
+
+    for (int reduction_base = 0; reduction_base < N; reduction_base += reduction_block_size) {
+        const int valid_reduction = min(reduction_block_size, N - reduction_base);
+        using ActivationLoader = tiny_llm::CooperativeTileLoader<
+            T, output_block_size, reduction_block_size, tile_stride, 128, false, true>;
+        ActivationLoader::load(
+            a + row_base * N + reduction_base, N, left_tile, thread_id,
+            valid_rows, valid_reduction);
+
+        const int weight_output = thread_id / 4;
+        const int weight_pack = thread_id % 4;
+        const int output_column = column_base + weight_output;
+        const int packed_column = reduction_base / codes_per_word + weight_pack;
+        const bool valid_weight = output_column < K && packed_column < N / codes_per_word;
+        const uint32_t packed = valid_weight
+            ? b[output_column * (N / codes_per_word) + packed_column]
+            : 0u;
+        const int parameter_group = reduction_base / group_size;
+        const T scale = output_column < K
+            ? scales[output_column * groups_per_row + parameter_group]
+            : T(0);
+        const T bias = output_column < K
+            ? biases[output_column * groups_per_row + parameter_group]
+            : T(0);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        threadgroup T *weight_row =
+            right_tile + weight_output * tile_stride + weight_pack * codes_per_word;
+        #pragma unroll
+        for (int value = 0; value < codes_per_word; ++value) {
+            const uint32_t code = (packed >> (value * 4)) & 0xFu;
+            weight_row[value] = static_cast<T>(static_cast<float>(code) * static_cast<float>(scale) + static_cast<float>(bias));
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        mma.multiply_accumulate(left_tile, right_tile);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    mma.store_result_safe(out + row_base * K + column_base, K,
+                          short2(valid_columns, valid_rows));
+}
+
+instantiate_kernel("quantized_matmul_simdgroup_w4a16_g128_bfloat16",
+                   quantized_matmul_simdgroup_w4a16_g128, bfloat16_t, bfloat16_t);
