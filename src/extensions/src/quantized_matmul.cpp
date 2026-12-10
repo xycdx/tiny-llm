@@ -124,47 +124,44 @@ void QuantizedMatmul::eval_gpu(const std::vector<mx::array> &inputs, std::vector
     // Day 3 and Day 4 add faster kernels behind use_simdgroup_/use_split_k_.
     // Today every row count goes to the simple one-thread-per-output kernel.
     std::ostringstream kname;
+    auto &compute_encoder = mx::metal::get_command_encoder(s);
+    compute_encoder.set_input_array(scales, 0);
+    compute_encoder.set_input_array(biases, 1);
+    compute_encoder.set_input_array(a, 2);
+    compute_encoder.set_input_array(b, 3);
+    compute_encoder.set_output_array(out, 4);
+    compute_encoder.set_bytes(M, 5);
+    compute_encoder.set_bytes(N, 6);
+    compute_encoder.set_bytes(K, 7);
+
     if (this->use_simdgroup_ && M <= 8) {
         kname << "quantized_matvec_x4_fast_w4a16_g128_" << type_to_name(out);
         auto library = d.get_library("tiny_llm_ext");
         auto kernel = d.get_kernel(kname.str(), library);
-
-        auto &compute_encoder = mx::metal::get_command_encoder(s);
         compute_encoder.set_compute_pipeline_state(kernel);
-
-        compute_encoder.set_input_array(scales, 0);
-        compute_encoder.set_input_array(biases, 1);
-        compute_encoder.set_input_array(a, 2);
-        compute_encoder.set_input_array(b, 3);
-        compute_encoder.set_output_array(out, 4);
-        compute_encoder.set_bytes(M, 5);
-        compute_encoder.set_bytes(N, 6);
-        compute_encoder.set_bytes(K, 7);
 
         MTL::Size group_dims = MTL::Size(64, 1, 1);
         MTL::Size grid_dims = MTL::Size(M, (K + 7) / 8, 1);
         compute_encoder.dispatch_threadgroups(grid_dims, group_dims);
+    } else if (this->use_simdgroup_) {
+        kname << "quantized_matmul_simdgroup_w4a16_g128_" << type_to_name(out);
+        auto library = d.get_library("tiny_llm_ext");
+        auto kernel = d.get_kernel(kname.str(), library);
+        compute_encoder.set_compute_pipeline_state(kernel);
 
+        constexpr int block_size = 32;
+        const int row_blocks = (M + block_size - 1) / block_size;
+        const int column_blocks = (K + block_size - 1) / block_size;
+        compute_encoder.dispatch_threadgroups(
+            MTL::Size(column_blocks, row_blocks, 1), MTL::Size(128, 1, 1));
     } else {
         kname << "quantized_matmul_vanilla_w4a16_g128_" << type_to_name(out);
         auto library = d.get_library("tiny_llm_ext");
         auto kernel = d.get_kernel(kname.str(), library);
-
-        auto &compute_encoder = mx::metal::get_command_encoder(s);
         compute_encoder.set_compute_pipeline_state(kernel);
 
-        compute_encoder.set_input_array(scales, 0);
-        compute_encoder.set_input_array(biases, 1);
-        compute_encoder.set_input_array(a, 2);
-        compute_encoder.set_input_array(b, 3);
-        compute_encoder.set_output_array(out, 4);
-        compute_encoder.set_bytes(M, 5);
-        compute_encoder.set_bytes(N, 6);
-        compute_encoder.set_bytes(K, 7);
-
         // One thread per output (i, k): x walks the M activation rows, y walks the
-        // K output columns. The kernel bounds-checks the tail of each dimension.    
-        
+        // K output columns. The kernel bounds-checks the tail of each dimension.
         constexpr int tgp_m = 8;
         constexpr int tgp_k = 32;
         MTL::Size group_dims = MTL::Size(tgp_m, tgp_k, 1);

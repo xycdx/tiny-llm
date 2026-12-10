@@ -1,0 +1,139 @@
+{
+  "schema_version": 3,
+  "peak_mlx_scope": "MLX allocator peak bytes since reset immediately before each measured request; after model load and warmup, including resident model allocation; not a baseline-subtracted increment or physical RAM. Synchronization, reset and peak query are outside request clocks.",
+  "source": {
+    "commit": "2e62aa9bdf118f3de288d9d2d3f5bbde38cb6a0b",
+    "tree": "41221c00efaa57b5d7e3357e9cddf673d67fb2d1",
+    "tracked_dirty": true
+  },
+  "host": {
+    "platform": "macOS-14.6-arm64-arm-64bit",
+    "machine": "arm64",
+    "processor": "arm",
+    "python_version": "3.12.11",
+    "mlx_version": "0.32.4",
+    "hardware": {
+      "machine_name": "MacBook Air",
+      "machine_model": "Mac14,2",
+      "chip_type": "Apple M2",
+      "cpu_cores": "proc 8:4:4",
+      "gpu_model": "Apple M2",
+      "gpu_cores": "10",
+      "physical_memory": "16 GB"
+    }
+  },
+  "workload": {
+    "model": "qwen3-0.6b",
+    "input_tokens": 128,
+    "output_tokens": 129,
+    "seed": 0,
+    "prompt_rule": "synthetic-token-ids",
+    "prefill_logits": "last",
+    "warmup": 2,
+    "repeats": 2,
+    "request_elapsed_scope": "sum of full request wall times, including cache/input setup and release; excluding allocator instrumentation and progress reporting"
+  },
+  "workload_id": "6abc104450d6f24e08893336b1393ca11d3e96aa5ded81c7bc06528860e7ebbf",
+  "configuration": {
+    "model": "qwen3-0.6b",
+    "solution": "tiny_llm",
+    "suite": "week2",
+    "device": "gpu",
+    "input_len": 128,
+    "output_len": 129,
+    "warmup": 2,
+    "repeats": 2,
+    "seed": 0,
+    "prefill_logits": "last",
+    "offline": true,
+    "cooldown_seconds": 0.0,
+    "variants": [
+      "week2-quantized-matvec",
+      "week2-simd-matmul",
+      "mlx"
+    ]
+  },
+  "execution_order": [
+    [
+      "week2-quantized-matvec",
+      "week2-simd-matmul",
+      "mlx"
+    ],
+    [
+      "mlx",
+      "week2-simd-matmul",
+      "week2-quantized-matvec"
+    ]
+  ],
+  "results": {
+    "week2-quantized-matvec": {
+      "label": "2.3 Decode matvec",
+      "samples": [
+        {
+          "prefill": 325.2,
+          "decode": 17.43,
+          "output": 16.67,
+          "peak_mlx_bytes": 1018161612
+        },
+        {
+          "prefill": 328.75,
+          "decode": 20.56,
+          "output": 19.5,
+          "peak_mlx_bytes": 1018145232
+        }
+      ],
+      "median": {
+        "prefill": 326.975,
+        "decode": 18.994999999999997,
+        "output": 18.085,
+        "peak_mlx_bytes": 1018153422.0
+      }
+    },
+    "week2-simd-matmul": {
+      "label": "2.4 SIMD matrix prefill",
+      "samples": [
+        {
+          "prefill": 79.31,
+          "decode": 14.58,
+          "output": 12.41,
+          "peak_mlx_bytes": 1018161612
+        },
+        {
+          "prefill": 81.09,
+          "decode": 18.37,
+          "output": 15.09,
+          "peak_mlx_bytes": 1018145224
+        }
+      ],
+      "median": {
+        "prefill": 80.2,
+        "decode": 16.475,
+        "output": 13.75,
+        "peak_mlx_bytes": 1018153418.0
+      }
+    },
+    "mlx": {
+      "label": "MLX",
+      "samples": [
+        {
+          "prefill": 1337.73,
+          "decode": 53.85,
+          "output": 52.16,
+          "peak_mlx_bytes": 615351032
+        },
+        {
+          "prefill": 1304.01,
+          "decode": 56.11,
+          "output": 54.2,
+          "peak_mlx_bytes": 615351032
+        }
+      ],
+      "median": {
+        "prefill": 1320.87,
+        "decode": 54.980000000000004,
+        "output": 53.18,
+        "peak_mlx_bytes": 615351032.0
+      }
+    }
+  }
+}
